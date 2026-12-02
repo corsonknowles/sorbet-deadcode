@@ -36,6 +36,37 @@ module SorbetDeadcode
     # for review — never a safe delete.
     DEFAULT_PUBLIC_PATHS = ["/app/public/"].freeze
 
+    # Receiver-less calls that name a method by symbol only to change its visibility, not to call it.
+    VISIBILITY_MODIFIERS = %w[
+      private public protected private_class_method public_class_method module_function private_constant
+    ].to_set.freeze
+
+    # Collects `[name, line]` for every symbol literal in a file, skipping the symbols handed to a
+    # visibility modifier (`private :foo`) and hash/keyword labels (`foo:`), which name data keys
+    # rather than methods.
+    class SymbolCollector < Prism::Visitor
+      attr_reader :symbols
+
+      def initialize
+        super
+        @symbols = []
+      end
+
+      def visit_call_node(node)
+        if node.receiver.nil? && VISIBILITY_MODIFIERS.include?(node.name.to_s)
+          Array(node.arguments&.arguments).each { |arg| visit(arg) unless arg.is_a?(Prism::SymbolNode) }
+          return
+        end
+
+        super
+      end
+
+      def visit_symbol_node(node)
+        @symbols << [node.unescaped, node.location.start_line] unless node.closing_loc&.slice&.end_with?(":")
+        super
+      end
+    end
+
     def initialize(project_root:, exclude_paths: [], recent_within: nil, public_paths: DEFAULT_PUBLIC_PATHS,
                    history: false, dead_since: false)
       @project_root = File.expand_path(project_root)
@@ -49,6 +80,7 @@ module SorbetDeadcode
       # When enabled, annotate each result with the commit that introduced it (`added:`) and, when
       # --dead-since is also on, when it became dead (`dead_since:`, repo-wide pickaxe) — issue #135.
       @history = Git::History.new(@project_root, dead_since: dead_since) if history || dead_since
+      @symbols_by_file = {}
     end
 
     # @param candidates [Array<Definition>]
@@ -97,6 +129,11 @@ module SorbetDeadcode
       non_ruby = external.keys.reject { |f| f.end_with?(".rb") }
 
       flags = build_flags(definition, spec_refs, non_ruby, production_ruby)
+      # Named by a symbol elsewhere in its own file — a class-macro DSL the analyzer doesn't know
+      # (`rate_limit! :check_limit`, an in-house `track :foo`) may invoke it by that name. The
+      # analyzer only keeps known DSLs alive, so treat any other same-file symbol as a possible call.
+      same_file_count = files_hash.sum { |path, count| File.expand_path(path) == defn_abs ? count : 0 }
+      flags << :same_file_symbol if same_file_count > 1 && same_file_symbol?(definition, defn_abs)
       confidence = confidence_for(external_count, flags)
       action = action_for(production_ruby, spec_refs, non_ruby, flags)
 
@@ -164,6 +201,26 @@ module SorbetDeadcode
       definition.kind == :method && SETTER_NAME.match?(definition.name.to_s)
     end
 
+    # True when a method's name appears as a symbol literal in its defining file, outside the
+    # definition itself (so a `send(:name)` inside its own body doesn't count).
+    def same_file_symbol?(definition, path)
+      return false unless definition.kind == :method
+
+      own_lines = definition.line ? (definition.line..(definition.end_line || definition.line)) : nil
+      symbols_in(path).any? { |name, line| name == definition.name && !own_lines&.cover?(line) }
+    end
+
+    def symbols_in(path)
+      @symbols_by_file[path] ||= begin
+        result = Prism.parse_file(path)
+        collector = SymbolCollector.new
+        result.value.accept(collector)
+        collector.symbols
+      rescue SystemCallError
+        []
+      end
+    end
+
     # True when the definition lives on a configured public-API surface.
     def public_api?(definition)
       path = definition.file.to_s
@@ -174,6 +231,8 @@ module SorbetDeadcode
       # Public-API surface: never high confidence — a zero-reference result can't see
       # external/runtime consumers, so it's a review prompt, not a safe delete.
       return Analyzer::Confidence::LOW if flags.include?(:public_api)
+      # Named by a symbol in its own file: possibly invoked by a DSL the analyzer doesn't recognize.
+      return Analyzer::Confidence::LOW if flags.include?(:same_file_symbol)
       # Setter with no visible references: it may still be written via mass-assignment from a
       # caller outside the analyzed scope (another pack/engine, or a dynamically-built hash), so
       # the zero-reference reading is unreliable. Never high confidence.
@@ -205,6 +264,9 @@ module SorbetDeadcode
       # risks a runtime `ActiveModel::UnknownAttributeError`, so route to review rather than
       # auto-deleting. Real callers in scope already keep it alive (returned :keep above).
       return :review if flags.include?(:writer)
+      # A symbol with this name elsewhere in the defining file may be a DSL call target
+      # (`rate_limit! :foo`) — a human has to check before it's deleted.
+      return :review if flags.include?(:same_file_symbol)
       # No references anywhere outside the definition. Reaching here means production_ruby,
       # spec_refs and non_ruby are all empty; since every external file falls into exactly
       # one of those buckets, external_count is necessarily 0 here.

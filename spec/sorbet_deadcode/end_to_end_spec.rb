@@ -98,6 +98,35 @@ module SorbetDeadcode
       end
     end
 
+    # Methods invoked only through a symbol in their own file (Forwardable's def_delegators, or a
+    # class macro the analyzer doesn't know) were reported safe_delete with refs=0.
+    def test_same_file_symbol_targets_are_not_safe_delete
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "widgets_controller.rb"), <<~RUBY)
+          class WidgetsController
+            rate_limit! :limit_check, only: [:update]
+
+            def update; end
+
+            def limit_check; end
+          end
+        RUBY
+        File.write(File.join(dir, "proxy_holder.rb"), <<~RUBY)
+          class ProxyHolder
+            extend Forwardable
+            def_delegators :proxy_or_default, :title
+
+            def proxy_or_default; end
+          end
+        RUBY
+        out = run_cli(dir)
+
+        refute_match(/safe_delete.*limit_check/, out)
+        assert_match(/\[review\].*WidgetsController#limit_check.*same_file_symbol/, out)
+        refute_match(/proxy_or_default/, out, "a def_delegators accessor is a live reference")
+      end
+    end
+
     # With LANG/LC_ALL unset Ruby defaults to US-ASCII. Non-ASCII text in a YAML/ERB/GraphQL file
     # used to abort the run ("invalid byte sequence in US-ASCII") or silently drop that file's
     # references, so a method used only from a template was reported dead.

@@ -3,6 +3,18 @@
 ## Unreleased
 
 ### Fixed
+- **Forwardable delegation targets are no longer reported dead** — `def_delegators :accessor, :a`
+  (and `def_delegator`, `def_instance_delegator(s)`, `def_single_delegator(s)`, plus the hash form
+  `instance_delegate [:a] => :accessor` / `delegate :a => :accessor`) calls `accessor` on self, but
+  only the Rails `delegate ..., to:` DSL was recognized. A private accessor used only this way came
+  out as `safe_delete` with `refs=0`. The accessor and the forwarded names are now references;
+  `def_delegator`'s generated alias name and `:@ivar` accessors are not.
+- **A method named by a symbol in its own file is no longer `safe_delete`** — a class macro the
+  analyzer doesn't know (`rate_limit! :check_limit`, an in-house `track :foo`) can invoke a method
+  by name. Same-file occurrences were treated as internal, so such methods came out as `safe_delete`
+  with `refs=0`. They're now flagged `same_file_symbol`, downgraded to low confidence and routed
+  to `review`. Symbols passed to visibility modifiers (`private :foo`), hash/keyword labels
+  (`foo:`), and symbols inside the method's own body don't count.
 - **Runs no longer break when the locale isn't UTF-8** — with `LANG`/`LC_ALL` unset (cron, CI
   images, agent shells) Ruby defaults to US-ASCII, so any non-ASCII text in a scanned file broke the
   regex-driven scanners. The YAML scanner aborted the whole run (`invalid byte sequence in US-ASCII`)
