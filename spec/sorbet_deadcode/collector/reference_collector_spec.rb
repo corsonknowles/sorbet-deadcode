@@ -190,6 +190,18 @@ module SorbetDeadcode
         refute_includes names, "@items"
       end
 
+      def test_def_delegators_with_a_non_literal_accessor_still_references_forwarded_names
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            def_delegators STORE_ACCESSOR, :size
+          end
+        RUBY
+
+        assert_includes names, "size"
+        refute_includes names, "STORE_ACCESSOR"
+      end
+
       def test_single_forwardable_delegators_are_references
         names = method_ref_names(<<~RUBY)
           module Registry
