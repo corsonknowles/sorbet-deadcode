@@ -21,6 +21,25 @@ module SorbetDeadcode
         assert(matches.any? { |c| c.name == "active_job" && c.keep_methods.include?("perform") })
       end
 
+      def test_default_matches_graphql_schema_subclass_for_schema_hooks
+        registry = Registry.default
+
+        %w[GraphQL::Schema ::GraphQL::Schema].each do |superclass|
+          schema = registry.matching(superclass:, class_name: "AppSchema", file_path: "x.rb", includes: [])
+                           .find { |c| c.name == "graphql_schema" }
+          assert schema, "expected graphql_schema to match `< #{superclass}`"
+          assert_includes schema.keep_methods, "id_from_object"
+          assert_includes schema.keep_methods, "object_from_id"
+        end
+      end
+
+      def test_graphql_schema_convention_does_not_match_schema_member_classes
+        matches = Registry.default.matching(superclass: "GraphQL::Schema::Object", class_name: "UserType",
+                                            file_path: "x.rb", includes: [])
+
+        refute(matches.any? { |c| c.name == "graphql_schema" })
+      end
+
       def test_register_keyword_convention_is_matched
         registry = Registry.new.register(name: "custom", superclass: /EventConsumer\z/, keep_methods: ["consume"])
         matches = registry.matching(superclass: "EventConsumer", class_name: "X", file_path: "x.rb", includes: [])
