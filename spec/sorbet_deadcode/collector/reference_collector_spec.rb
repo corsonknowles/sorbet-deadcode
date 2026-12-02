@@ -1114,6 +1114,33 @@ module SorbetDeadcode
         refute refs.any? { |r| r.kind == :method_prefix && r.name == "on_" }
       end
 
+      def test_graphql_schema_class_method_hooks_are_kept_alive
+        refs = collect(<<~RUBY)
+          class AppSchema < GraphQL::Schema
+            def self.id_from_object(object, _type, _ctx); end
+            def self.object_from_id(id, _ctx); end
+            def self.resolve_type(_abstract, object, _ctx); end
+            def self.unrelated_helper; end
+          end
+        RUBY
+
+        kept = refs.select { |r| r.kind == :method && r.receiver_type == "AppSchema" }.map(&:name)
+        assert_includes kept, "id_from_object"
+        assert_includes kept, "object_from_id"
+        assert_includes kept, "resolve_type"
+        refute_includes kept, "unrelated_helper"
+      end
+
+      def test_schema_hook_names_on_a_non_schema_class_are_not_kept
+        refs = collect(<<~RUBY)
+          class IdCodec
+            def self.id_from_object(object); end
+          end
+        RUBY
+
+        refute(refs.any? { |r| r.kind == :method && r.name == "id_from_object" })
+      end
+
       def test_custom_registered_convention_keeps_methods_alive
         registry = Conventions::Registry.default.register(
           name: "event_consumer",

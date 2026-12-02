@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Fixed
+- **graphql-ruby schema hooks are no longer reported dead** — a schema class (`< GraphQL::Schema`)
+  overrides class methods that the runtime calls: `id_from_object` (behind `global_id_field`),
+  `object_from_id` (node fields and `loads:`), `resolve_type`, `visible?`, and the error handlers
+  (`type_error`, `parse_error`, `unauthorized_object`, `unauthorized_field`, `query_stack_error`).
+  The built-in `graphql` convention only matched schema *member* classes (`GraphQL::Schema::Object`
+  and friends), so these came out as `safe_delete` with `refs=0`. A new built-in `graphql_schema`
+  convention keeps them alive on schema subclasses only.
 - **Forwardable delegation targets are no longer reported dead** — `def_delegators :accessor, :a`
   (and `def_delegator`, `def_instance_delegator(s)`, `def_single_delegator(s)`, plus the hash form
   `instance_delegate [:a] => :accessor` / `delegate :a => :accessor`) calls `accessor` on self, but
