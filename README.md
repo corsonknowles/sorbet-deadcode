@@ -187,6 +187,7 @@ Each candidate may also carry **risk flags** that explain the action:
 | `partial_accessor` | One dead half of an `attr_accessor` whose other half is live — narrow, don't delete the line |
 | `ivar_hazard` | Removing this writer would orphan the backing `@ivar` (a Sorbet error) — keep a typed declaration |
 | `writer` | A setter (`foo=` / `attr_writer`) — reachable via mass-assignment, so never auto-deleted (routed to `review`) |
+| `same_file_symbol` | Named by a symbol elsewhere in its own file (`rate_limit! :foo`): an unrecognized class-macro DSL may call it, so it's routed to `review`. Register the DSL as a `send_handlers:` entry to keep it alive outright |
 | `cascaded` | Became dead only after other dead code was (transitively) removed (`--cascade`) |
 | `recently_added` | Introduced recently (see `--max-age`) — likely in-flight work |
 | `kept_by:<source>` | Kept alive only by a non-Ruby source (with `--report-non-ruby`) |
@@ -513,6 +514,7 @@ convention that would otherwise produce false positives:
 | `accepts_nested_attributes_for` | `accepts_nested_attributes_for :items` | Keeps `items_attributes=` overrides alive |
 | Mass-assignment setters | `Model.new(foo: x)`, `record.update!(foo: x)`, `find_or_initialize_by(foo: x)`, `assign_attributes`, `permit(:foo)` | Keeps the `foo=` setter alive (the key `foo:` never appears as `foo=`); setters are also never auto-deleted (see the `writer` flag) |
 | `delegate ..., to:` | `delegate :to_s, to: :writer` | Keeps the delegation target (`writer`) alive |
+| Forwardable | `def_delegators :proxy, :title`, `instance_delegate [:a] => :proxy` | Keeps the accessor (`proxy`) and the forwarded names alive |
 | `Prism::Visitor` subclasses | `class MyVisitor < Prism::Visitor` | Keeps all `visit_*` methods alive |
 | Mailer previews | `class FooMailerPreview` | Keeps the class and all preview actions alive |
 | ActiveAdmin registrations | `ActiveAdmin.register Widget do … end` | Keeps the page's DSL methods alive |

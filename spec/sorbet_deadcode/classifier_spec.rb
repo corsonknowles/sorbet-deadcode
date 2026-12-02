@@ -84,6 +84,47 @@ module SorbetDeadcode
       assert_includes result.flags, :"kept_by:graphql_sdl"
     end
 
+    # A class macro the analyzer doesn't know (`rate_limit! :limit_check`) may call the method by
+    # name, so a same-file symbol must keep it out of safe_delete.
+    def test_same_file_symbol_from_unknown_macro_routes_to_review
+      path = write("app/widgets_controller.rb", <<~RUBY)
+        class WidgetsController
+          rate_limit! :limit_check, only: [:update]
+
+          def limit_check
+          end
+        end
+      RUBY
+      result = classify_one(defn("limit_check", location: "#{path}:4", owner_name: "WidgetsController"))
+
+      assert_equal :review, result.suggested_action
+      assert_equal Analyzer::Confidence::LOW, result.confidence
+      assert_includes result.flags, :same_file_symbol
+    end
+
+    def test_visibility_modifier_symbol_is_not_a_same_file_reference
+      path = write("app/foo.rb", "class Foo\n  def helper\n  end\n  private :helper\nend\n")
+      result = classify_one(defn("helper", location: "#{path}:2"))
+
+      assert_equal :safe_delete, result.suggested_action
+      refute_includes result.flags, :same_file_symbol
+    end
+
+    def test_hash_label_is_not_a_same_file_reference
+      path = write("app/foo.rb", "class Foo\n  def status\n  end\n\n  def payload = { status: 1 }\nend\n")
+      result = classify_one(defn("status", location: "#{path}:2"))
+
+      assert_equal :safe_delete, result.suggested_action
+    end
+
+    def test_symbol_inside_the_method_itself_is_not_a_same_file_reference
+      path = write("app/foo.rb", "class Foo\n  def retry_once\n    send(:retry_once)\n  end\nend\n")
+      candidate = Definition.new(name: "retry_once", full_name: "Foo#retry_once", kind: :method,
+                                 location: "#{path}:2", owner_name: "Foo", end_line: 4)
+
+      assert_equal :safe_delete, classify_one(candidate).suggested_action
+    end
+
     def test_no_external_references_is_safe_delete_high
       path = write("app/foo.rb", "class Foo\n  def truly_dead\n  end\nend\n")
       result = classify_one(defn("truly_dead", location: "#{path}:2"))
