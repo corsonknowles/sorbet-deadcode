@@ -54,8 +54,7 @@ module SorbetDeadcode
 
       def visit_call_node(node)
         if node.receiver.nil? && VISIBILITY_MODIFIERS.include?(node.name.to_s)
-          node.arguments&.arguments&.each { |arg| visit(arg) unless arg.is_a?(Prism::SymbolNode) }
-          visit(node.block) if node.block
+          Array(node.arguments&.arguments).each { |arg| visit(arg) unless arg.is_a?(Prism::SymbolNode) }
           return
         end
 

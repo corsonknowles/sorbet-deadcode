@@ -214,6 +214,18 @@ module SorbetDeadcode
         %w[first last items_source count counter].each { |n| assert_includes names, n }
       end
 
+      def test_forwardable_hash_form_ignores_non_hash_and_splat_arguments
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            instance_delegate :stray_symbol, **EXTRA_DELEGATES, [:size] => :items_source
+          end
+        RUBY
+
+        %w[size items_source].each { |n| assert_includes names, n }
+        refute_includes names, "stray_symbol"
+      end
+
       def test_delegate_emits_method_reference
         refs = collect(<<~RUBY)
           class Foo
