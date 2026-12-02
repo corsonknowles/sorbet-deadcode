@@ -129,7 +129,7 @@ module SorbetDeadcode
         out = IO.popen(["git", "-C", @project_root, "ls-files", "-z", "--", *pathspecs], err: File::NULL, &:read)
         return nil unless $?.success?
 
-        out.split("\x00").reject(&:empty?).map { |rel| File.join(@project_root, rel) }
+        TextFile.utf8(out).split("\x00").reject(&:empty?).map { |rel| File.join(@project_root, rel) }
       rescue StandardError
         nil
       end
@@ -144,9 +144,7 @@ module SorbetDeadcode
       end
 
       def safe_read(path)
-        File.read(path)
-      rescue StandardError
-        nil
+        TextFile.read(path)
       end
 
       # Matches `  some_key: value` with optional trailing comment, capturing the raw value.

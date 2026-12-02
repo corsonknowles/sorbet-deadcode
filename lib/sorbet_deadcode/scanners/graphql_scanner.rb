@@ -50,7 +50,7 @@ module SorbetDeadcode
       end
 
       def scan_file(path)
-        text = strip_noise(File.read(path))
+        text = strip_noise(TextFile.read(path) || "")
         names = text.scan(FIELD_WITH_ARGS).flatten + text.scan(NAME_WITH_TYPE).flatten
         names.uniq.flat_map { |name| emit(name, path) }
       rescue StandardError
