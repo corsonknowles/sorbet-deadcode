@@ -44,7 +44,7 @@ module SorbetDeadcode
       end
 
       def scan_file(path)
-        result = Prism.parse(File.read(path))
+        result = Prism.parse(TextFile.read(path) || "")
         root = result.value
 
         calls = Collector::ReferenceCollector.new(path, type_resolver: nil)

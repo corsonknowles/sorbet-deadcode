@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../spec_helper"
+require "open3"
 require "tempfile"
 require "shellwords"
 
@@ -94,6 +95,31 @@ module SorbetDeadcode
         isolated = `cd #{Shellwords.escape(pack_a)} && #{base} --isolated 2>&1`
         assert_match(/cross_pack_method/, isolated,
           "--isolated should scope verification to the cwd and surface the method")
+      end
+    end
+
+    # With LANG/LC_ALL unset Ruby defaults to US-ASCII. Non-ASCII text in a YAML/ERB/GraphQL file
+    # used to abort the run ("invalid byte sequence in US-ASCII") or silently drop that file's
+    # references, so a method used only from a template was reported dead.
+    def test_runs_under_c_locale_with_non_ascii_files
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "m.rb"), <<~RUBY)
+          class M
+            def dead_one; end
+            def shown_in_view; end
+          end
+        RUBY
+        FileUtils.mkdir_p(File.join(dir, "app/views"))
+        File.write(File.join(dir, "app/views/show.erb"), "<p>caf\u00e9 \u2014</p>\n<%= m.shown_in_view %>\n")
+        FileUtils.mkdir_p(File.join(dir, "config"))
+        File.binwrite(File.join(dir, "config/labels.yml"), "title: \"na\u00efve\"\nraw: \"\xFF\"\n".b)
+
+        env = { "LANG" => "C", "LC_ALL" => "C", "RUBYOPT" => nil }
+        out, = Open3.capture2e(env, RbConfig.ruby, "-I", LIB, EXE, dir, "--project-root", dir)
+
+        refute_match(/invalid byte sequence|Encoding::/, out, "CLI must not hit an encoding error under LANG=C")
+        assert_match(/method M#dead_one/, out)
+        refute_match(/shown_in_view/, out, "a method referenced from a non-ASCII ERB file must stay alive")
       end
     end
 

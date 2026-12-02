@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Fixed
+- **Runs no longer break when the locale isn't UTF-8** — with `LANG`/`LC_ALL` unset (cron, CI
+  images, agent shells) Ruby defaults to US-ASCII, so any non-ASCII text in a scanned file broke the
+  regex-driven scanners. The YAML scanner aborted the whole run (`invalid byte sequence in US-ASCII`)
+  after analysis had finished. The ERB and GraphQL scanners were worse: they rescued the error and
+  silently dropped every reference in that file, so a method used only from a template was reported
+  dead. Scanners, `rg` output and `git` output are now read as UTF-8 and scrubbed of invalid bytes,
+  and the CLI sets `Encoding.default_external` to UTF-8 at startup. The test suite now passes under
+  `LANG=C` too.
 - **Attribute setters (`foo=`) are no longer auto-deleted as dead** (#171) — a setter is the target
   of Rails mass-assignment (`Model.new(foo:)`, `record.update!(foo:)`, `assign_attributes`,
   strong-params `permit(:foo)`). Those call sites name the attribute as a symbol key (`foo:`), not
