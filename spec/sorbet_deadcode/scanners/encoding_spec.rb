@@ -75,6 +75,19 @@ module SorbetDeadcode
         assert_includes method_names(RouteScanner.new(@dir)), "index"
       end
 
+      def test_scanners_skip_a_file_whose_read_raises_unexpectedly
+        write("app/views/show.erb", "<%= widget.display_name %>\n")
+        write("schema/user.graphql", "type User {\n  fullName: String!\n}\n")
+        write("app/views/show.json.rabl", "object @widget\nattributes :display_name\n")
+        write("config/routes.rb", "Rails.application.routes.draw do\n  get '/w', to: 'widgets#index'\nend\n")
+
+        TextFile.stub(:read, ->(_path) { raise StandardError, "boom" }) do
+          [ErbScanner, GraphqlScanner, RablScanner, RouteScanner].each do |scanner|
+            assert_empty method_names(scanner.new(@dir)), scanner.name
+          end
+        end
+      end
+
       private
 
       def silence_warnings
