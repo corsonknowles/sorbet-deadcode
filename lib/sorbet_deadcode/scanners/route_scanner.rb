@@ -32,7 +32,7 @@ module SorbetDeadcode
       end
 
       def scan_file(path)
-        source = File.read(path)
+        source = TextFile.read(path) || ""
         result = Prism.parse(source)
         return [] unless result.success?
 

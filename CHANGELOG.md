@@ -3,9 +3,36 @@
 ## Unreleased
 
 ### Fixed
+- **graphql-ruby schema hooks are no longer reported dead** — a schema class (`< GraphQL::Schema`)
+  overrides class methods that the runtime calls: `id_from_object` (behind `global_id_field`),
+  `object_from_id` (node fields and `loads:`), `resolve_type`, `visible?`, and the error handlers
+  (`type_error`, `parse_error`, `unauthorized_object`, `unauthorized_field`, `query_stack_error`).
+  The built-in `graphql` convention only matched schema *member* classes (`GraphQL::Schema::Object`
+  and friends), so these came out as `safe_delete` with `refs=0`. A new built-in `graphql_schema`
+  convention keeps them alive on schema subclasses only.
+- **Forwardable delegation targets are no longer reported dead** — `def_delegators :accessor, :a`
+  (and `def_delegator`, `def_instance_delegator(s)`, `def_single_delegator(s)`, plus the hash form
+  `instance_delegate [:a] => :accessor` / `delegate :a => :accessor`) calls `accessor` on self, but
+  only the Rails `delegate ..., to:` DSL was recognized. A private accessor used only this way came
+  out as `safe_delete` with `refs=0`. The accessor and the forwarded names are now references;
+  `def_delegator`'s generated alias name and `:@ivar` accessors are not.
 - **`--history` / `--dead-since` match a name as a whole identifier, not a substring** — `name` is
   no longer "added" by `def display_name` or orphaned by a call to `rename`, and `foo?`, `foo!` and
   `foo=` count as different names from `foo`.
+- **A method named by a symbol in its own file is no longer `safe_delete`** — a class macro the
+  analyzer doesn't know (`rate_limit! :check_limit`, an in-house `track :foo`) can invoke a method
+  by name. Same-file occurrences were treated as internal, so such methods came out as `safe_delete`
+  with `refs=0`. They're now flagged `same_file_symbol`, downgraded to low confidence and routed
+  to `review`. Symbols passed to visibility modifiers (`private :foo`), hash/keyword labels
+  (`foo:`), and symbols inside the method's own body don't count.
+- **Runs no longer break when the locale isn't UTF-8** — with `LANG`/`LC_ALL` unset (cron, CI
+  images, agent shells) Ruby defaults to US-ASCII, so any non-ASCII text in a scanned file broke the
+  regex-driven scanners. The YAML scanner aborted the whole run (`invalid byte sequence in US-ASCII`)
+  after analysis had finished. The ERB and GraphQL scanners were worse: they rescued the error and
+  silently dropped every reference in that file, so a method used only from a template was reported
+  dead. Scanners, `rg` output and `git` output are now read as UTF-8 and scrubbed of invalid bytes,
+  and the CLI sets `Encoding.default_external` to UTF-8 at startup. The test suite now passes under
+  `LANG=C` too.
 - **Attribute setters (`foo=`) are no longer auto-deleted as dead** (#171) — a setter is the target
   of Rails mass-assignment (`Model.new(foo:)`, `record.update!(foo:)`, `assign_attributes`,
   strong-params `permit(:foo)`). Those call sites name the attribute as a symbol key (`foo:`), not

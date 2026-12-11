@@ -46,7 +46,7 @@ module SorbetDeadcode
            "--diff-filter=A", "--name-only", "--pretty=format:"],
           err: File::NULL, &:read
         )
-        $?.success? ? out : nil
+        $?.success? ? TextFile.utf8(out) : nil
       rescue StandardError
         nil
       end
