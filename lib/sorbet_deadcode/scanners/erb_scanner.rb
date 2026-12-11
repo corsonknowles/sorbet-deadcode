@@ -40,7 +40,9 @@ module SorbetDeadcode
       end
 
       def scan_file(path)
-        text = File.read(path)
+        text = TextFile.read(path)
+        return [] unless text
+
         ruby = extract_ruby(text)
         return [] if ruby.empty?
 

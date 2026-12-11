@@ -14,7 +14,7 @@ class CliHelpSpec < Minitest::Test
     @help_output ||= begin
       out, _err, status = Open3.capture3(RbConfig.ruby, EXE, "--help")
       assert status.success?, "exe --help should exit 0"
-      out
+      out.force_encoding(Encoding::UTF_8)
     end
   end
 
@@ -33,7 +33,7 @@ class CliHelpSpec < Minitest::Test
   def test_no_opts_on_continuation_line_starts_with_a_double_dash
     # Root-cause guard: no description continuation string in exe should begin with `--`,
     # which OptionParser would treat as an option alias rather than help text.
-    source = File.read(EXE)
+    source = File.read(EXE, encoding: Encoding::UTF_8)
     offenders = source.lines.each_with_index.select do |line, _i|
       # a string literal line that is purely a description argument starting with --
       line.strip.match?(/\A"--/)

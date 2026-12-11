@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../spec_helper"
+require "open3"
 require "tempfile"
 require "shellwords"
 
@@ -94,6 +95,60 @@ module SorbetDeadcode
         isolated = `cd #{Shellwords.escape(pack_a)} && #{base} --isolated 2>&1`
         assert_match(/cross_pack_method/, isolated,
           "--isolated should scope verification to the cwd and surface the method")
+      end
+    end
+
+    # Methods invoked only through a symbol in their own file (Forwardable's def_delegators, or a
+    # class macro the analyzer doesn't know) were reported safe_delete with refs=0.
+    def test_same_file_symbol_targets_are_not_safe_delete
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "widgets_controller.rb"), <<~RUBY)
+          class WidgetsController
+            rate_limit! :limit_check, only: [:update]
+
+            def update; end
+
+            def limit_check; end
+          end
+        RUBY
+        File.write(File.join(dir, "proxy_holder.rb"), <<~RUBY)
+          class ProxyHolder
+            extend Forwardable
+            def_delegators :proxy_or_default, :title
+
+            def proxy_or_default; end
+          end
+        RUBY
+        out = run_cli(dir)
+
+        refute_match(/safe_delete.*limit_check/, out)
+        assert_match(/\[review\].*WidgetsController#limit_check.*same_file_symbol/, out)
+        refute_match(/proxy_or_default/, out, "a def_delegators accessor is a live reference")
+      end
+    end
+
+    # With LANG/LC_ALL unset Ruby defaults to US-ASCII. Non-ASCII text in a YAML/ERB/GraphQL file
+    # used to abort the run ("invalid byte sequence in US-ASCII") or silently drop that file's
+    # references, so a method used only from a template was reported dead.
+    def test_runs_under_c_locale_with_non_ascii_files
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "m.rb"), <<~RUBY)
+          class M
+            def dead_one; end
+            def shown_in_view; end
+          end
+        RUBY
+        FileUtils.mkdir_p(File.join(dir, "app/views"))
+        File.write(File.join(dir, "app/views/show.erb"), "<p>caf\u00e9 \u2014</p>\n<%= m.shown_in_view %>\n")
+        FileUtils.mkdir_p(File.join(dir, "config"))
+        File.binwrite(File.join(dir, "config/labels.yml"), "title: \"na\u00efve\"\nraw: \"\xFF\"\n".b)
+
+        env = { "LANG" => "C", "LC_ALL" => "C", "RUBYOPT" => nil }
+        out, = Open3.capture2e(env, RbConfig.ruby, "-I", LIB, EXE, dir, "--project-root", dir)
+
+        refute_match(/invalid byte sequence|Encoding::/, out, "CLI must not hit an encoding error under LANG=C")
+        assert_match(/method M#dead_one/, out)
+        refute_match(/shown_in_view/, out, "a method referenced from a non-ASCII ERB file must stay alive")
       end
     end
 

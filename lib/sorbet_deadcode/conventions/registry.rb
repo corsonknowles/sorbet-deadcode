@@ -66,6 +66,16 @@ module SorbetDeadcode
             keep_methods: %w[resolve coerce_input coerce_result resolve_type graphql_name subscribed unsubscribed],
           ),
 
+          # graphql-ruby schema classes (`< GraphQL::Schema`): the runtime calls these class-method
+          # hooks (`def self.id_from_object` for `global_id_field`, `object_from_id` for node and
+          # `loads:` lookups, error handlers), so they have no Ruby call site.
+          Convention.new(
+            name: "graphql_schema",
+            superclass: /(?:\A|::)GraphQL::Schema\z/,
+            keep_methods: %w[id_from_object object_from_id resolve_type visible? type_error parse_error
+                             unauthorized_object unauthorized_field query_stack_error],
+          ),
+
           # ActiveJob / Sidekiq jobs: the framework calls perform (and iteration hooks).
           Convention.new(
             name: "active_job",

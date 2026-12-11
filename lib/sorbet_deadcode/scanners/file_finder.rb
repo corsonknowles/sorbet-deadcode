@@ -25,7 +25,7 @@ module SorbetDeadcode
         out = IO.popen(["git", "-C", root, "ls-files", "-z", "--", *pathspecs], err: File::NULL, &:read)
         return nil unless $?.success?
 
-        out.split("\x00").reject(&:empty?).map { |rel| File.join(root, rel) }
+        TextFile.utf8(out).split("\x00").reject(&:empty?).map { |rel| File.join(root, rel) }
       rescue StandardError
         nil
       end

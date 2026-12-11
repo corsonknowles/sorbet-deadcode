@@ -21,6 +21,30 @@ class SorbetDeadcodeModuleSpec < Minitest::Test
     FileUtils.remove_entry(dir) if dir
   end
 
+  def test_analyze_keeps_graphql_schema_hooks_but_reports_other_dead_class_methods
+    dir = Dir.mktmpdir
+    File.write(File.join(dir, "app_schema.rb"), <<~RUBY)
+      class AppSchema < GraphQL::Schema
+        def self.id_from_object(object, _type, _ctx)
+          object.to_s
+        end
+
+        def self.object_from_id(id, _ctx)
+          id
+        end
+
+        def self.unused_helper; end
+      end
+    RUBY
+
+    names = SorbetDeadcode.analyze(dir).map(&:name)
+    refute_includes names, "id_from_object"
+    refute_includes names, "object_from_id"
+    assert_includes names, "unused_helper"
+  ensure
+    FileUtils.remove_entry(dir) if dir
+  end
+
   def test_analyze_with_lsp_delegates_to_dead_code_finder
     SorbetDeadcode::Lsp::DeadCodeFinder.stub(:new, FakeRunner.new) do
       result = SorbetDeadcode.analyze_with_lsp(project_root: "/tmp", paths: ["/tmp"], parallel: 4)

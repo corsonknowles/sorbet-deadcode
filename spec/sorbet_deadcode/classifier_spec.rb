@@ -84,6 +84,81 @@ module SorbetDeadcode
       assert_includes result.flags, :"kept_by:graphql_sdl"
     end
 
+    # A class macro the analyzer doesn't know (`rate_limit! :limit_check`) may call the method by
+    # name, so a same-file symbol must keep it out of safe_delete.
+    def test_same_file_symbol_from_unknown_macro_routes_to_review
+      path = write("app/widgets_controller.rb", <<~RUBY)
+        class WidgetsController
+          rate_limit! :limit_check, only: [:update]
+
+          def limit_check
+          end
+        end
+      RUBY
+      result = classify_one(defn("limit_check", location: "#{path}:4", owner_name: "WidgetsController"))
+
+      assert_equal :review, result.suggested_action
+      assert_equal Analyzer::Confidence::LOW, result.confidence
+      assert_includes result.flags, :same_file_symbol
+    end
+
+    def test_visibility_modifier_symbol_is_not_a_same_file_reference
+      path = write("app/foo.rb", "class Foo\n  def helper\n  end\n  private :helper\nend\n")
+      result = classify_one(defn("helper", location: "#{path}:2"))
+
+      assert_equal :safe_delete, result.suggested_action
+      refute_includes result.flags, :same_file_symbol
+    end
+
+    def test_hash_label_is_not_a_same_file_reference
+      path = write("app/foo.rb", "class Foo\n  def status\n  end\n\n  def payload = { status: 1 }\nend\n")
+      result = classify_one(defn("status", location: "#{path}:2"))
+
+      assert_equal :safe_delete, result.suggested_action
+    end
+
+    def test_symbol_inside_the_method_itself_is_not_a_same_file_reference
+      path = write("app/foo.rb", "class Foo\n  def retry_once\n    send(:retry_once)\n  end\nend\n")
+      candidate = Definition.new(name: "retry_once", full_name: "Foo#retry_once", kind: :method,
+                                 location: "#{path}:2", owner_name: "Foo", end_line: 4)
+
+      assert_equal :safe_delete, classify_one(candidate).suggested_action
+    end
+
+    def test_symbol_under_bare_private_or_inside_a_private_def_is_a_same_file_reference
+      path = write("app/foo.rb", <<~RUBY)
+        class Foo
+          def helper
+          end
+
+          private
+
+          private def runner
+            send(:helper)
+          end
+        end
+      RUBY
+
+      assert_includes classify_one(defn("helper", location: "#{path}:2")).flags, :same_file_symbol
+    end
+
+    def test_same_file_symbol_without_a_known_line_still_counts
+      path = write("app/foo.rb", "class Foo\n  rate_limit! :limit_check\n  def limit_check\n  end\nend\n")
+
+      assert_includes classify_one(defn("limit_check", location: path)).flags, :same_file_symbol
+    end
+
+    def test_same_file_symbol_only_applies_to_methods
+      path = write("app/foo.rb", "class Foo\n  LIMIT = 1\n  private_constant :LIMIT\nend\n")
+      candidate = Definition.new(name: "LIMIT", full_name: "Foo::LIMIT", kind: :constant, location: "#{path}:2")
+
+      refute_includes classify_one(candidate).flags, :same_file_symbol
+    end
+
+    def test_unreadable_file_has_no_same_file_symbols
+      assert_empty Classifier.new(project_root: @dir).send(:symbols_in, File.join(@dir, "missing.rb"))
+    end
+
     def test_no_external_references_is_safe_delete_high
       path = write("app/foo.rb", "class Foo\n  def truly_dead\n  end\nend\n")
       result = classify_one(defn("truly_dead", location: "#{path}:2"))
