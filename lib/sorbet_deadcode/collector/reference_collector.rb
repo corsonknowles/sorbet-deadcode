@@ -33,6 +33,18 @@ module SorbetDeadcode
       # The delegated names are referenced via define_method at class load time.
       DELEGATE_DSL_METHODS = %w[delegate].to_set.freeze
 
+      # Ruby's Forwardable / SingleForwardable. `def_delegators :accessor, :a, :b` and
+      # `def_delegator :accessor, :a, :alias` call `accessor` on self, then forward `a`/`b` to the
+      # object it returns, so the accessor and the forwarded names are all references.
+      FORWARDABLE_DELEGATOR_METHODS = %w[
+        def_delegator def_delegators def_instance_delegator def_instance_delegators
+        def_single_delegator def_single_delegators
+      ].to_set.freeze
+
+      # Forwardable's hash form: `instance_delegate [:a, :b] => :accessor` (also `single_delegate`,
+      # and `delegate`, which shares its name with the Rails DSL and is handled alongside it).
+      FORWARDABLE_HASH_DELEGATE_METHODS = %w[instance_delegate single_delegate].to_set.freeze
+
       # AASM `event :activate, after: [:notify], guard: :can_activate?` dispatches
       # symbol names as callbacks or guards. Also handles `error_on_all_events :method`, the
       # per-transition `transitions from: :a, to: :b, after: :cb, success: :cb2, guard: :ok?` form
@@ -220,6 +232,14 @@ module SorbetDeadcode
           return
         elsif DELEGATE_DSL_METHODS.include?(name) && node.receiver.nil? && node.arguments
           collect_delegate_references(node, location)
+          super
+          return
+        elsif FORWARDABLE_DELEGATOR_METHODS.include?(name) && node.receiver.nil? && node.arguments
+          collect_forwardable_delegator_references(node, location, method_name: name)
+          super
+          return
+        elsif FORWARDABLE_HASH_DELEGATE_METHODS.include?(name) && node.receiver.nil? && node.arguments
+          collect_forwardable_hash_references(node, location)
           super
           return
         elsif AASM_DSL_METHODS.include?(name) && node.receiver.nil? && node.arguments
@@ -531,6 +551,51 @@ module SorbetDeadcode
         end
       end
 
+      # `def_delegators :accessor, :a, :b` / `def_delegator :accessor, :a, :alias`. The accessor is
+      # called on self and the forwarded names on its result. def_delegator's third argument is the
+      # name of the generated method, not a call, so it isn't a reference.
+      def collect_forwardable_delegator_references(node, location, method_name:)
+        args = node.arguments.arguments
+        args = args.first(2) if method_name.end_with?("_delegator")
+        args.each { |arg| emit_forwardable_name(arg, location) }
+      end
+
+      # `instance_delegate [:a, :b] => :accessor` / `single_delegate :a => :accessor`.
+      def collect_forwardable_hash_references(node, location)
+        node.arguments.arguments.each do |arg|
+          next unless arg.is_a?(Prism::KeywordHashNode) || arg.is_a?(Prism::HashNode)
+
+          arg.elements.each do |assoc|
+            collect_forwardable_pair(assoc, location) if assoc.is_a?(Prism::AssocNode)
+          end
+        end
+      end
+
+      # A `key => value` pair whose key is a method list (`[:a, :b] =>`) or a hash-rocket symbol
+      # (`:a =>`), as opposed to a `to:` style keyword label.
+      def forwardable_hash_pair?(assoc)
+        key = assoc.key
+        key.is_a?(Prism::ArrayNode) || (key.is_a?(Prism::SymbolNode) && !key.slice.end_with?(":"))
+      end
+
+      def collect_forwardable_pair(assoc, location)
+        keys = assoc.key.is_a?(Prism::ArrayNode) ? assoc.key.elements : [assoc.key]
+        keys.each { |key| emit_forwardable_name(key, location) }
+        emit_forwardable_name(assoc.value, location)
+      end
+
+      # Forwardable accepts symbols or strings; an `:@ivar` accessor reads an instance variable, not
+      # a method, so it is skipped.
+      def emit_forwardable_name(node, location)
+        name = case node
+               when Prism::SymbolNode then node.unescaped
+               when Prism::StringNode then node.unescaped
+               end
+        return if name.nil? || name.empty? || name.start_with?("@")
+
+        @references << Reference.new(name: name, location: location, kind: :method)
+      end
+
       # `delegate :foo, :bar, to: :target` — foo/bar are dispatched by ActiveSupport, and
       # `target` is invoked on `self` to obtain the receiver (so it's a reference too).
       # Optionally `prefix: true` or `prefix: :target` changes the generated name.
@@ -541,6 +606,12 @@ module SorbetDeadcode
 
           arg.elements.each do |assoc|
             next unless assoc.is_a?(Prism::AssocNode)
+
+            # Forwardable's `delegate [:a, :b] => :accessor` (same method name as the Rails DSL).
+            if forwardable_hash_pair?(assoc)
+              collect_forwardable_pair(assoc, location)
+              next
+            end
 
             key = assoc.key.slice.delete_suffix(":")
             val = assoc.value

@@ -63,7 +63,7 @@ module SorbetDeadcode
         cmd = command(pattern_file, project_root: project_root, exclude_paths: exclude_paths,
                                     word_bounded: word_bounded, with_filename: with_filename)
         IO.popen(cmd, err: File::NULL) do |io|
-          io.each_line(&block)
+          io.each_line { |line| block.call(TextFile.utf8(line)) }
         end
       ensure
         File.delete(pattern_file) if pattern_file && File.exist?(pattern_file)

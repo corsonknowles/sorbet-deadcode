@@ -101,7 +101,7 @@ module SorbetDeadcode
           ["git", "-C", @project_root, "log", "-S", name,
            "--format=%h %ad %s", "--date=short"],
           err: File::NULL,
-        ) { |io| io.each_line { |line| lines << line.strip } }
+        ) { |io| io.each_line { |line| lines << TextFile.utf8(line).strip } }
         lines
       rescue StandardError
         []
@@ -140,7 +140,7 @@ module SorbetDeadcode
           ["git", "-C", @project_root, "log", "--follow", "--reverse",
            "--format=#{COMMIT_MARKER}%h %ad %s", "--date=short", "-p", "--", file],
           err: File::NULL,
-        ) { |io| io.each_line { |line| yield(line) } }
+        ) { |io| io.each_line { |line| yield(TextFile.utf8(line)) } }
       rescue StandardError
         nil
       end

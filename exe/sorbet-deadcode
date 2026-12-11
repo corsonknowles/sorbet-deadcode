@@ -4,6 +4,9 @@
 require "sorbet_deadcode"
 require "optparse"
 
+# Source trees and git/rg output are UTF-8; an unset LANG would otherwise make every read US-ASCII.
+Encoding.default_external = Encoding::UTF_8
+
 # Absolute path of the enclosing git repository, or nil when not in a checkout.
 def git_toplevel
   root = IO.popen(["git", "rev-parse", "--show-toplevel"], err: File::NULL, &:read).strip

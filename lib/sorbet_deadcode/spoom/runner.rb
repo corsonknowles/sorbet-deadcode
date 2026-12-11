@@ -39,7 +39,7 @@ module SorbetDeadcode
 
         index.definitions.values.flatten.select(&:dead?).map do |definition|
           location = definition.location
-          { full_name: definition.full_name, kind: definition.kind.serialize, file: location.file, line: location.start_line }
+          { full_name: definition.full_name, kind: kind_name(definition.kind), file: location.file, line: location.start_line }
         end
       end
 
@@ -51,6 +51,12 @@ module SorbetDeadcode
       rescue ::LoadError
         raise SorbetDeadcode::Error,
               "spoom is not installed. Add `gem \"spoom\"` to your Gemfile (or `gem install spoom`) to use --spoom."
+      end
+
+      # Older spoom models kinds as T::Enum values (`serialize`); newer releases use plain
+      # objects whose `to_s` is the same name ("method", "class", ...).
+      def kind_name(kind)
+        kind.respond_to?(:serialize) ? kind.serialize : kind.to_s
       end
 
       def warn_if_untested_spoom_version

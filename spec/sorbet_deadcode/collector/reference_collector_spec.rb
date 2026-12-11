@@ -143,6 +143,101 @@ module SorbetDeadcode
         refute refs.any? { |r| r.kind == :method && r.name == "bar?" }
       end
 
+      def method_ref_names(source)
+        collect(source).select { |r| r.kind == :method }.map(&:name)
+      end
+
+      # Forwardable: `def_delegators :accessor, ...` calls `accessor` on self, so a private
+      # accessor used only here must not be reported dead.
+      def test_def_delegators_references_accessor_and_forwarded_names
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            def_delegators :proxy_or_default, :title, :body
+          end
+        RUBY
+
+        assert_includes names, "proxy_or_default"
+        assert_includes names, "title"
+        assert_includes names, "body"
+      end
+
+      def test_def_delegator_skips_the_generated_alias_name
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            def_delegator :store, :fetch, :lookup
+          end
+        RUBY
+
+        assert_includes names, "store"
+        assert_includes names, "fetch"
+        refute_includes names, "lookup"
+      end
+
+      def test_def_delegators_accepts_strings_and_skips_ivar_accessors
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            def_delegators "store", "size"
+            def_instance_delegators :@items, :each
+          end
+        RUBY
+
+        assert_includes names, "store"
+        assert_includes names, "size"
+        assert_includes names, "each"
+        refute_includes names, "@items"
+      end
+
+      def test_def_delegators_with_a_non_literal_accessor_still_references_forwarded_names
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            def_delegators STORE_ACCESSOR, :size
+          end
+        RUBY
+
+        assert_includes names, "size"
+        refute_includes names, "STORE_ACCESSOR"
+      end
+
+      def test_single_forwardable_delegators_are_references
+        names = method_ref_names(<<~RUBY)
+          module Registry
+            extend SingleForwardable
+            def_single_delegators :backend, :register
+          end
+        RUBY
+
+        assert_includes names, "backend"
+        assert_includes names, "register"
+      end
+
+      def test_forwardable_hash_form_references_accessor_and_names
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            instance_delegate [:first, :last] => :items_source
+            delegate :count => :counter
+          end
+        RUBY
+
+        %w[first last items_source count counter].each { |n| assert_includes names, n }
+      end
+
+      def test_forwardable_hash_form_ignores_non_hash_and_splat_arguments
+        names = method_ref_names(<<~RUBY)
+          class Foo
+            extend Forwardable
+            instance_delegate :stray_symbol, **EXTRA_DELEGATES, [:size] => :items_source
+          end
+        RUBY
+
+        %w[size items_source].each { |n| assert_includes names, n }
+        refute_includes names, "stray_symbol"
+      end
+
       def test_delegate_emits_method_reference
         refs = collect(<<~RUBY)
           class Foo
@@ -1017,6 +1112,33 @@ module SorbetDeadcode
         RUBY
 
         refute refs.any? { |r| r.kind == :method_prefix && r.name == "on_" }
+      end
+
+      def test_graphql_schema_class_method_hooks_are_kept_alive
+        refs = collect(<<~RUBY)
+          class AppSchema < GraphQL::Schema
+            def self.id_from_object(object, _type, _ctx); end
+            def self.object_from_id(id, _ctx); end
+            def self.resolve_type(_abstract, object, _ctx); end
+            def self.unrelated_helper; end
+          end
+        RUBY
+
+        kept = refs.select { |r| r.kind == :method && r.receiver_type == "AppSchema" }.map(&:name)
+        assert_includes kept, "id_from_object"
+        assert_includes kept, "object_from_id"
+        assert_includes kept, "resolve_type"
+        refute_includes kept, "unrelated_helper"
+      end
+
+      def test_schema_hook_names_on_a_non_schema_class_are_not_kept
+        refs = collect(<<~RUBY)
+          class IdCodec
+            def self.id_from_object(object); end
+          end
+        RUBY
+
+        refute(refs.any? { |r| r.kind == :method && r.name == "id_from_object" })
       end
 
       def test_custom_registered_convention_keeps_methods_alive
