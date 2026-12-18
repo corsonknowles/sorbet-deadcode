@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Fixed
+- **A predicate used only through an RSpec matcher is no longer `safe_delete`** — `be_ok` calls
+  `ok?`, `be_exist` falls back to `exists?`, and `have_key` calls `has_key?`, but only the Prism pass
+  knew that. Under `--lsp`, or in the default mode with specs outside `--paths`, such a predicate
+  came out `safe_delete` with `refs=0`. The ripgrep passes now count each predicate's matcher
+  spellings, so it comes out `delete_with_spec` like any other method used only from specs. The
+  Prism pass also follows RSpec's present-tense fallback (`be_exist` → `exists?`).
 - **`--lsp`/`--hybrid` query one-letter methods such as `e`, `f` or `s` at their name** — the
   column came from the first occurrence of the name in the `def` line, which could be inside `def`
   or `self.`, so `def e` was checked at the `e` of `def`.

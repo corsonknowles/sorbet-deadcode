@@ -229,6 +229,34 @@ module SorbetDeadcode
       assert_includes result.flags, :spec_only
     end
 
+    # RSpec's dynamic matchers call predicates the spec never spells out. These used to be
+    # safe_delete whenever the Prism pass hadn't seen the spec (--lsp, or specs outside --paths).
+    def test_predicate_used_only_through_an_rspec_matcher_is_delete_with_spec
+      path = write("app/widget.rb", "class Widget\n  def ok?\n  end\n\n  def exists?\n  end\n\n  def has_part?\n  end\nend\n")
+      write("spec/widget_spec.rb", <<~RUBY)
+        it { expect(widget).to be_ok }
+        it { expect(widget).to be_exist }
+        it { expect(widget).to have_part }
+      RUBY
+      results = Classifier.new(project_root: @dir).classify(
+        [defn("ok?", location: "#{path}:2"), defn("exists?", location: "#{path}:5"),
+         defn("has_part?", location: "#{path}:8")],
+      )
+
+      assert_equal %i[delete_with_spec delete_with_spec delete_with_spec], results.map(&:suggested_action)
+      assert_equal [1, 1, 1], results.map(&:external_reference_count)
+    end
+
+    def test_matcher_spelling_counts_toward_every_predicate_it_may_call
+      path = write("app/widget.rb", "class Widget\n  def exist?\n  end\n\n  def exists?\n  end\nend\n")
+      write("spec/widget_spec.rb", "it { expect(widget).to be_exist }\n")
+      results = Classifier.new(project_root: @dir).classify(
+        [defn("exist?", location: "#{path}:2"), defn("exists?", location: "#{path}:5")],
+      )
+
+      assert_equal %i[delete_with_spec delete_with_spec], results.map(&:suggested_action)
+    end
+
     def test_non_ruby_reference_is_review
       path = write("app/foo.rb", "class Foo\n  def yaml_referenced\n  end\nend\n")
       write("config/thing.yml", "method: yaml_referenced\n")
