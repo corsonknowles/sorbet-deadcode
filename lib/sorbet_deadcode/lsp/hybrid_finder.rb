@@ -146,11 +146,8 @@ module SorbetDeadcode
 
         case defn.kind
         when :method
-          match = source_line.match(/\bdef\s+(self\.)?#{Regexp.escape(defn.name)}(?![\w?!=])/)
-          if match
-            name_start = match.begin(0) + match[0].index(defn.name)
-            return name_start
-          end
+          match = source_line.match(/\bdef\s+(?:self\.)?(?<name>#{Regexp.escape(defn.name)})(?![\w?!=])/)
+          return match.begin(:name) if match
         when :class
           match = source_line.match(/\bclass\s+#{Regexp.escape(defn.name)}\b/)
           return match.begin(0) + match[0].index(defn.name) if match

@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixed
+- **`--lsp`/`--hybrid` query one-letter methods such as `e`, `f` or `s` at their name** — the
+  column came from the first occurrence of the name in the `def` line, which could be inside `def`
+  or `self.`, so `def e` was checked at the `e` of `def`.
 - **`--lsp` and `--hybrid` no longer crash on shutdown** — every run raised `NoMethodError` after
   validating and lost its results.
 - **graphql-ruby schema hooks are no longer reported dead** — a schema class (`< GraphQL::Schema`)
