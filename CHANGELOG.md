@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Fixed
+- **`--lsp` and `--hybrid` no longer crash on shutdown** — every run raised `NoMethodError` after
+  validating and lost its results.
 - **graphql-ruby schema hooks are no longer reported dead** — a schema class (`< GraphQL::Schema`)
   overrides class methods that the runtime calls: `id_from_object` (behind `global_id_field`),
   `object_from_id` (node fields and `loads:`), `resolve_type`, `visible?`, and the error handlers
