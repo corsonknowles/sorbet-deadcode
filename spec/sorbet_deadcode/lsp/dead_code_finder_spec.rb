@@ -150,6 +150,18 @@ module SorbetDeadcode
         FileUtils.remove_entry(dir) if dir
       end
 
+      def test_detect_column_method_named_like_part_of_def_or_self
+        dir = Dir.mktmpdir
+        file = write_file(dir, "app.rb", "  def e\n  def f(x)\n  def self.s\n  def self.l = 1\n")
+        finder = make_finder(dir)
+        assert_equal 6, finder.send(:detect_column, file, 0, make_defn("e", :method, "#{file}:1"))
+        assert_equal 6, finder.send(:detect_column, file, 1, make_defn("f", :method, "#{file}:2"))
+        assert_equal 11, finder.send(:detect_column, file, 2, make_defn("s", :method, "#{file}:3"))
+        assert_equal 11, finder.send(:detect_column, file, 3, make_defn("l", :method, "#{file}:4"))
+      ensure
+        FileUtils.remove_entry(dir) if dir
+      end
+
       def test_detect_column_method_no_match_returns_zero
         dir = Dir.mktmpdir
         file = write_file(dir, "app.rb", "  define_method(:my_method) {}\n")
