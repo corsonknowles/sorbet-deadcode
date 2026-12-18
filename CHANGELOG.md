@@ -20,6 +20,9 @@
   only the Rails `delegate ..., to:` DSL was recognized. A private accessor used only this way came
   out as `safe_delete` with `refs=0`. The accessor and the forwarded names are now references;
   `def_delegator`'s generated alias name and `:@ivar` accessors are not.
+- **`--history` / `--dead-since` match a name as a whole identifier, not a substring** — `name` is
+  no longer "added" by `def display_name` or orphaned by a call to `rename`, and `foo?`, `foo!` and
+  `foo=` count as different names from `foo`.
 - **A method named by a symbol in its own file is no longer `safe_delete`** — a class macro the
   analyzer doesn't know (`rate_limit! :check_limit`, an in-house `track :foo`) can invoke a method
   by name. Same-file occurrences were treated as internal, so such methods came out as `safe_delete`
