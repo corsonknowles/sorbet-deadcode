@@ -128,8 +128,7 @@ module SorbetDeadcode
           if line.start_with?(COMMIT_MARKER)
             current = line.byteslice(COMMIT_MARKER.bytesize..).to_s.strip
           elsif current && added_line?(line)
-            content = line.scrub # match? raises on invalid UTF-8
-            found = pending.select { |_name, pattern| content.match?(pattern) }.keys
+            found = pending.select { |_name, pattern| line.match?(pattern) }.keys
             found.each do |name|
               result[name] = current
               pending.delete(name)
