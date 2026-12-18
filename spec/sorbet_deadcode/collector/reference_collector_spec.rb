@@ -131,6 +131,12 @@ module SorbetDeadcode
         assert_includes refs.select { |r| r.kind == :method }.map(&:name), "admin?"
       end
 
+      # RSpec falls back to the present tense when foo? isn't defined: be_exist calls exists?.
+      def test_be_matcher_emits_present_tense_predicate_reference
+        refs = collect("expect(path).to be_exist")
+        assert_includes refs.select { |r| r.kind == :method }.map(&:name), "exists?"
+      end
+
       def test_have_matcher_emits_has_predicate
         refs = collect("expect(x).to have_key(:a)")
         names = refs.select { |r| r.kind == :method }.map(&:name)

@@ -77,5 +77,14 @@ module SorbetDeadcode
         assert(with_path.all? { |l| l.include?(":widget_count") })
       end
     end
+
+    def test_search_targets_map_matcher_spellings_to_their_predicates
+      targets = Ripgrep.search_targets(%w[widget_count ok? oks?])
+
+      assert_equal %w[widget_count], targets["widget_count"]
+      assert_equal %w[ok?], targets["ok?"]
+      assert_equal %w[ok? oks?], targets["be_ok"]
+      assert_equal %w[oks?], targets["be_oks"]
+    end
   end
 end

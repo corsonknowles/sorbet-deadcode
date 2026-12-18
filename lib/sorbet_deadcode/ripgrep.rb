@@ -40,6 +40,18 @@ module SorbetDeadcode
         names.partition { |n| !n.match?(/[?!=]$/) }
       end
 
+      # { search name => [candidate names it counts toward] }. Each name counts toward itself, and
+      # each RSpec matcher spelling of a predicate (`be_ready` for `ready?`) counts toward that
+      # predicate: a spec that only uses the matcher never spells the predicate out.
+      def search_targets(names)
+        targets = {}
+        names.each do |name|
+          (targets[name] ||= []) << name
+          PredicateMatchers.matchers_for(name).each { |matcher| (targets[matcher] ||= []) << name }
+        end
+        targets
+      end
+
       # Search `project_root` for literal occurrences of `names` (via `rg -F -o`),
       # yielding each output line. Runs the binary at most twice: once word-bounded
       # for normal names and once literal for predicate (?/!/=) names. Pass

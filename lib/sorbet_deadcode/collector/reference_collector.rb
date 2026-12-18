@@ -496,14 +496,11 @@ module SorbetDeadcode
         node.elements.map(&:unescaped)
       end
 
-      # RSpec dynamic predicate matchers reference predicate methods implicitly:
-      #   be_foo            => foo?
-      #   be_a_foo / be_an_foo => foo?   (a_/an_ article stripped)
-      #   have_foo          => has_foo?  (and have_foo? as a fallback shape)
-      # Over-emitting references here is safe: it can only keep a method alive, never
-      # mark one dead.
+      # RSpec dynamic predicate matchers reference predicate methods implicitly (be_foo => foo?,
+      # have_foo => has_foo?; see PredicateMatchers). Over-emitting is safe: it can only keep a
+      # method alive, never mark one dead.
       def collect_predicate_matcher_references(name, location)
-        predicate_matcher_names(name).each do |predicate|
+        PredicateMatchers.predicates_for(name).each do |predicate|
           @references << Reference.new(name: predicate, location: location, kind: :method)
         end
       end
@@ -534,21 +531,6 @@ module SorbetDeadcode
         return node unless %w[unsafe must let cast].include?(node.name.to_s)
 
         node.arguments&.arguments&.first || node
-      end
-
-      def predicate_matcher_names(name)
-        if name.start_with?("be_an_")
-          ["#{name.delete_prefix('be_an_')}?"]
-        elsif name.start_with?("be_a_")
-          ["#{name.delete_prefix('be_a_')}?"]
-        elsif name.start_with?("be_")
-          ["#{name.delete_prefix('be_')}?"]
-        elsif name.start_with?("have_")
-          base = name.delete_prefix("have_")
-          ["has_#{base}?", "have_#{base}?"]
-        else
-          []
-        end
       end
 
       # `def_delegators :accessor, :a, :b` / `def_delegator :accessor, :a, :alias`. The accessor is

@@ -62,6 +62,23 @@ module SorbetDeadcode
         FileUtils.remove_entry(dir) if dir
       end
 
+      def test_predicate_used_only_through_an_rspec_matcher_is_not_dead
+        dir = Dir.mktmpdir
+        File.write(File.join(dir, "widget.rb"), "class Widget\n  def ok?\n  end\n\n  def unused?\n  end\nend\n")
+        File.write(File.join(dir, "widget_spec.rb"), "it { expect(Widget.new).to be_ok }\n")
+        candidates = { "ok?" => 2, "unused?" => 5 }.map do |name, line|
+          Definition.new(name: name, full_name: "Widget##{name}", kind: :method, location: "widget.rb:#{line}")
+        end
+
+        verified = nil
+        out = capture_stderr { verified = RipgrepVerifier.new(project_root: dir).verify(candidates) }
+
+        assert_match(%r{1/2 candidates confirmed dead}, out)
+        assert_equal ["unused?"], verified.map(&:name)
+      ensure
+        FileUtils.remove_entry(dir) if dir
+      end
+
       def test_truly_dead_methods_survive_verification
         candidates = SorbetDeadcode.analyze(
           File.join(FIXTURES_PATH, "app"),

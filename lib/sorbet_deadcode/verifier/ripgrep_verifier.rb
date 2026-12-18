@@ -31,11 +31,13 @@ module SorbetDeadcode
 
       private
 
-      # name => total occurrences of the bare name across the project.
+      # name => total occurrences of the name (or a matcher spelling of it) across the project.
       def count_references(names)
+        targets = Ripgrep.search_targets(names)
         counts = Hash.new(0)
-        Ripgrep.search(names, project_root: @project_root, exclude_paths: @exclude_paths) do |line|
-          counts[line.strip] += 1
+        Ripgrep.search(targets.keys, project_root: @project_root, exclude_paths: @exclude_paths) do |line|
+          token = line.strip
+          targets.fetch(token, [token]).each { |name| counts[name] += 1 }
         end
         counts
       end

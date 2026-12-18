@@ -275,12 +275,14 @@ module SorbetDeadcode
 
     # Returns { name => { path => occurrence_count } } for all matching files.
     def reference_files_by_name(names)
+      targets = Ripgrep.search_targets(names)
       result = Hash.new { |h, k| h[k] = Hash.new(0) }
-      Ripgrep.search(names, project_root: @project_root, exclude_paths: @exclude_paths, with_filename: true) do |line|
+      Ripgrep.search(targets.keys, project_root: @project_root, exclude_paths: @exclude_paths,
+                                   with_filename: true) do |line|
         path, token = split_match_line(line)
         next unless path && token
 
-        result[token][path] += 1
+        targets.fetch(token, [token]).each { |name| result[name][path] += 1 }
       end
       result
     end
