@@ -12,6 +12,8 @@
   The built-in `graphql` convention only matched schema *member* classes (`GraphQL::Schema::Object`
   and friends), so these came out as `safe_delete` with `refs=0`. A new built-in `graphql_schema`
   convention keeps them alive on schema subclasses only.
+- **`--lsp`/`--hybrid` query methods ending in `?`, `!` or `=` at their name, not column 0** — they
+  were checked against whatever sat at the start of the line, so the verdict could be wrong.
 - **Forwardable delegation targets are no longer reported dead** — `def_delegators :accessor, :a`
   (and `def_delegator`, `def_instance_delegator(s)`, `def_single_delegator(s)`, plus the hash form
   `instance_delegate [:a] => :accessor` / `delegate :a => :accessor`) calls `accessor` on self, but
